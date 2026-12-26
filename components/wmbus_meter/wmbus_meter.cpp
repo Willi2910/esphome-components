@@ -1,4 +1,5 @@
 #include "wmbus_meter.h"
+#include "field_text.h"
 
 namespace esphome {
 namespace wmbus_meter {
@@ -24,6 +25,7 @@ void Meter::set_meter_params(std::string id, std::string driver,
 }
 
 void Meter::setup() {
+  // An unknown driver should be rejected while validating the configuration, so we just make sure here
   if (this->meter == nullptr) {
     ESP_LOGE(TAG, "Meter 0x%s was not created - no driver '%s'",
              this->meter_id_.c_str(), this->driver_name_.c_str());
@@ -47,11 +49,14 @@ void Meter::dump_config() {
 
   std::string id = this->get_id();
   std::string driver = this->get_driver();
-  std::string key = this->get_key();
 
   ESP_LOGCONFIG(TAG, "  ID: 0x%s", id.c_str());
   ESP_LOGCONFIG(TAG, "  Driver: %s", driver.c_str());
-  ESP_LOGCONFIG(TAG, "  Key: %s", key.c_str());
+  // Logs are often shared when asking for help, so never print the key itself.
+  ESP_LOGCONFIG(TAG, "  Key: %s",
+                this->meter->meterKeys()->hasConfidentialityKey()
+                    ? "set"
+                    : "not-encrypted");
 }
 
 std::string Meter::get_id() {
@@ -93,12 +98,16 @@ void Meter::handle_frame(wmbus_radio::Frame *frame) {
   auto about =
       AboutTelegram(App.get_friendly_name(), frame->rssi(), FrameType::WMBUS);
 
+  Telegram *header = frame->address_header();
+  if (header == nullptr)
+    return;
+
   std::vector<Address> adresses;
   bool id_match = false;
-  auto telegram = std::make_unique<Telegram>();
+  auto telegram = std::make_unique<Telegram>(false); //set to true to collect explanations
 
   this->meter->handleTelegram(about, frame->data(), false, &adresses, &id_match,
-                              telegram.get());
+                              telegram.get(), header);
 
   if (id_match) {
     this->last_telegram = std::move(telegram);
@@ -111,7 +120,7 @@ void Meter::handle_frame(wmbus_radio::Frame *frame) {
   }
 }
 
-std::string Meter::as_json(bool pretty_print) {
+std::string Meter::as_json(bool pretty_print) const {
   std::string json;
   if (this->meter == nullptr)
     return json;
@@ -131,9 +140,10 @@ optional<std::string> Meter::get_string_field(std::string field_name) {
   if (field_name == "timestamp_zulu")
     return this->meter->datetimeOfUpdateRobot();
 
-  auto field_info = this->meter->findFieldInfo(field_name, Quantity::Text);
-  if (field_info)
-    return this->meter->getStringValue(field_info);
+  // Text fields as they are, date/time fields (e.g. target_datetime) formatted.
+  std::string text;
+  if (field_as_text(this->meter.get(), field_name, &text))
+    return text;
 
   return {};
 }

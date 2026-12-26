@@ -75,7 +75,7 @@ void handleBitToString(Rule &rule, std::string &out_s, uint64_t bits) {
   if (bits != 0) {
     // Oups, there are set bits that we have not handled....
     std::string tmp;
-    strprintf(&tmp, "%s_%X", rule.name.c_str(), bits);
+    strprintf(&tmp, "%s_%llX", rule.name.c_str(), (unsigned long long) bits);
     s += tmp + " ";
   }
 
@@ -125,7 +125,7 @@ void handleIndexToString(Rule &rule, std::string &out_s, uint64_t bits) {
   if (!found) {
     // Oups, this index has not been found.
     std::string tmp;
-    strprintf(&tmp, "%s_%X", rule.name.c_str(), bits);
+    strprintf(&tmp, "%s_%llX", rule.name.c_str(), (unsigned long long) bits);
     s += tmp + " ";
   }
 
@@ -138,6 +138,14 @@ void handleDecimalsToString(Rule &rule, std::string &out_s, uint64_t bits) {
   if (rule.trigger != AlwaysTrigger && (bits & rule.trigger.intValue()) == 0) {
     // The trigger bits are needed and there are no trigger bits. Ignore this
     // rule.
+    return;
+  }
+
+  // A driver may bound the raw decimal sum to its documented domain.
+  // Check before modulo, which could otherwise turn an unknown value into OK.
+  if (bits > rule.max_raw_decimal) {
+    out_s += tostrprintf("%s_UNKNOWN_%llu ", rule.name.c_str(),
+                         (unsigned long long) bits);
     return;
   }
 

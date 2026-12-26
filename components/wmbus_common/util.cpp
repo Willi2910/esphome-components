@@ -24,7 +24,7 @@
 #include <fcntl.h>
 #include <functional>
 #include <grp.h>
-#include <math.h>
+#include <cmath>
 #include <pwd.h>
 #include <set>
 #include <stdarg.h>
@@ -197,41 +197,59 @@ std::string safeString(std::vector<uchar> &target) {
   return str;
 }
 
+static std::string vtostrprintf(const char *fmt, va_list args) {
+  char local[256];
+
+  va_list copy;
+  va_copy(copy, args);
+  int n = vsnprintf(local, sizeof(local), fmt, copy);
+  va_end(copy);
+
+  if (n < 0) {
+    return {};
+  }
+
+  if (n < static_cast<int>(sizeof(local))) {
+    return std::string(local, static_cast<size_t>(n));
+  }
+
+  std::vector<char> buf(static_cast<size_t>(n) + 1);
+
+  va_copy(copy, args);
+  int written = vsnprintf(buf.data(), buf.size(), fmt, copy);
+  va_end(copy);
+
+  if (written < 0) {
+    return {};
+  }
+
+  return std::string(buf.data(), static_cast<size_t>(written));
+}
+
 std::string tostrprintf(const char *fmt, ...) {
-  std::string s;
-  char buf[4096];
   va_list args;
   va_start(args, fmt);
-  size_t n = vsnprintf(buf, 4096, fmt, args);
-  assert(n < 4096);
+  std::string res = vtostrprintf(fmt, args);
   va_end(args);
-  s = buf;
-  return s;
+  return res;
 }
 
 // Why a pointer here? To avoid the compiler warning:
 // warning: passing an object of reference type to 'va_start' has undefined
 // behavior [-Wvarargs]
 std::string tostrprintf(const std::string *fmt, ...) {
-  std::string s;
-  char buf[4096];
   va_list args;
   va_start(args, fmt); // <<<<< here fmt must be a native type.
-  size_t n = vsnprintf(buf, 4096, fmt->c_str(), args);
-  assert(n < 4096);
+  std::string res = vtostrprintf(fmt->c_str(), args);
   va_end(args);
-  s = buf;
-  return s;
+  return res;
 }
 
 void strprintf(std::string *s, const char *fmt, ...) {
-  char buf[4096];
   va_list args;
   va_start(args, fmt);
-  size_t n = vsnprintf(buf, 4096, fmt, args);
-  assert(n < 4096);
+  *s = vtostrprintf(fmt, args);
   va_end(args);
-  *s = buf;
 }
 
 void xorit(uchar *srca, uchar *srcb, uchar *dest, int len) {
@@ -561,6 +579,23 @@ void trimWhitespace(std::string *s) {
   s->erase(s->find_last_not_of(ws) + 1);
 }
 
+// Broken-down local time for a value that this library produced with mktime()
+// (dates and times extracted from telegrams, see meters.cpp).
+//
+// This is the exact inverse of mktime(), so the meter's own date and time
+// come back unchanged. localtime_r() is not used on purpose: ESPHome 2026.x
+// replaces localtime_r() with its own timezone code but keeps the C library's
+// mktime(), which then works in UTC. Pairing the two shifted every date by the
+// UTC offset (e.g. "2026-11-30 23:59" was shown as "2026-12-01 00:59").
+static void tm_from_mktime_value(time_t t, struct tm *out) {
+  struct tm fields;
+  gmtime_r(&t, &fields);
+  fields.tm_isdst = -1;
+  time_t back = mktime(&fields);  // t shifted by what mktime() added
+  time_t local = t - (back - t);
+  gmtime_r(&local, out);
+}
+
 std::string strdate(struct tm *date) {
   char buf[256];
   strftime(buf, sizeof(buf), "%Y-%m-%d", date);
@@ -568,11 +603,10 @@ std::string strdate(struct tm *date) {
 }
 
 std::string strdate(double v) {
-  if (::isnan(v))
+  if (std::isnan(v))
     return "null";
   struct tm date;
-  time_t t = v;
-  localtime_r(&t, &date);
+  tm_from_mktime_value((time_t) v, &date);
   return strdate(&date);
 }
 
@@ -583,11 +617,10 @@ std::string strdatetime(struct tm *datetime) {
 }
 
 std::string strdatetime(double v) {
-  if (::isnan(v))
+  if (std::isnan(v))
     return "null";
   struct tm datetime;
-  time_t t = v;
-  localtime_r(&t, &datetime);
+  tm_from_mktime_value((time_t) v, &datetime);
   return strdatetime(&datetime);
 }
 
@@ -599,8 +632,7 @@ std::string strdatetimesec(struct tm *datetime) {
 
 std::string strdatetimesec(double v) {
   struct tm datetime;
-  time_t t = v;
-  localtime_r(&t, &datetime);
+  tm_from_mktime_value((time_t) v, &datetime);
   return strdatetimesec(&datetime);
 }
 
