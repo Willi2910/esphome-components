@@ -101,3 +101,4 @@ namespace
             );
     }
 }
+KEEP_DRIVER(maddalena);
