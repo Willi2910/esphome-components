@@ -29,7 +29,7 @@ namespace
         addStringFieldWithExtractorAndLookup(
             "status",
             "Status and error flags.",
-            DEFAULT_PRINT_PROPERTIES | PrintProperty::INCLUDE_TPL_STATUS,
+            DEFAULT_PRINT_PROPERTIES | PrintProperty::INCLUDE_TPL_STATUS | PrintProperty::STATUS_FIELD,
             FieldMatcher::build()
             .set(VIFRange::ErrorFlags),
             {
@@ -68,7 +68,7 @@ namespace
             );
 
         addNumericFieldWithExtractor(
-            "target_date",
+            "target",
             "The target date.",
             DEFAULT_PRINT_PROPERTIES,
             Quantity::PointInTime,
@@ -101,4 +101,5 @@ namespace
             );
     }
 }
+
 KEEP_DRIVER(maddalena);
